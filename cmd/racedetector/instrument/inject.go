@@ -113,20 +113,30 @@ func injectImports(file *ast.File) error {
 	// If no import block exists, create one.
 	if importDecl == nil {
 		importDecl = &ast.GenDecl{
+			TokPos: file.Name.End(),
 			Tok:    token.IMPORT,
-			Lparen: 1, // Non-zero Lparen means grouped import: import (...)
 		}
 		// Insert at the beginning of declarations (after package).
 		file.Decls = append([]ast.Decl{importDecl}, file.Decls...)
 	}
 
+	// Keep synthetic imports before comments on the next declaration.
+	// With token.NoPos, go/printer can move a //go: directive into the group.
+	pos := file.Name.End()
+	if importDecl.Rparen.IsValid() {
+		pos = importDecl.Rparen
+	} else if len(importDecl.Specs) > 0 {
+		pos = importDecl.End()
+	}
+
 	// Step 4: Add missing race package import.
 	if !hasRaceImport {
 		raceImport := &ast.ImportSpec{
-			Name: &ast.Ident{Name: RacePackageAlias}, // Alias: race
+			Name: &ast.Ident{NamePos: pos, Name: RacePackageAlias}, // Alias: race
 			Path: &ast.BasicLit{
-				Kind:  token.STRING,
-				Value: strconv.Quote(RacePackageImportPath), // "github.com/.../api"
+				ValuePos: pos,
+				Kind:     token.STRING,
+				Value:    strconv.Quote(RacePackageImportPath), // "github.com/.../api"
 			},
 		}
 		importDecl.Specs = append(importDecl.Specs, raceImport)
@@ -136,8 +146,9 @@ func injectImports(file *ast.File) error {
 	if !hasUnsafeImport {
 		unsafeImport := &ast.ImportSpec{
 			Path: &ast.BasicLit{
-				Kind:  token.STRING,
-				Value: strconv.Quote("unsafe"),
+				ValuePos: pos,
+				Kind:     token.STRING,
+				Value:    strconv.Quote("unsafe"),
 			},
 		}
 		importDecl.Specs = append(importDecl.Specs, unsafeImport)
@@ -147,7 +158,8 @@ func injectImports(file *ast.File) error {
 	// If we added imports and Lparen was 0 (single import style),
 	// set it to non-zero to trigger grouped output.
 	if importDecl.Lparen == 0 && len(importDecl.Specs) > 1 {
-		importDecl.Lparen = 1
+		importDecl.Lparen = importDecl.TokPos
+		importDecl.Rparen = pos
 	}
 
 	// Step 7: Update file.Imports to include new imports.

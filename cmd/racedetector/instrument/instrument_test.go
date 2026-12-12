@@ -1168,3 +1168,16 @@ func main() {
 	t.Logf("Instrumented output:\n%s", result.Code)
 	t.Logf("Stats: reads=%d, writes=%d", result.Stats.ReadsInstrumented, result.Stats.WritesInstrumented)
 }
+
+func TestInstrumentFilePreservesCompilerDirectives(t *testing.T) {
+	for _, imports := range []string{"", "import _ \"fmt\"\n", "import (\n\t_ \"fmt\"\n)\n", "import ()\n"} {
+		src := "package example\n\n" + imports + "\n//go:noinline\nfunc update(x *int) { *x++ }\n"
+		result, err := InstrumentFile("example.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(result.Code, "//go:noinline\nfunc update(") {
+			t.Errorf("directive moved away from update:\n%s", result.Code)
+		}
+	}
+}
